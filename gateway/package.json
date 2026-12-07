@@ -13,7 +13,7 @@
     "test": "node --test test/protocol.test.js test/gateway.test.js test/tokens.test.js test/routing.test.js test/mysql.test.js"
   },
   "dependencies": {
-    "mysql2": "^3.11.0",
-    "ws": "^8.23.0"
+    "mysql2": "^3.26.0",
+    "ws": "^8.23.1"
   }
 }
