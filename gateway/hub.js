@@ -89,6 +89,9 @@ function createHub(config, { log = createLogger('hub'), registry = createRegistr
     cacheMs: config.tokenCacheMs ?? 10000, negativeCacheMs: config.tokenNegativeCacheMs, touchMs: config.tokenTouchMs,
   });
   const tokenRecheckMs = config.tokenRecheckMs ?? 15000;
+  // How long a connected agent gets to answer a ping before a newcomer with its name (and no token bound to it)
+  // takes its place.
+  const takeoverProbeMs = config.takeoverProbeMs ?? 5000;
   let tokenRechecker = null;
   let rechecking = false;
   let ephemeralSweeper = null;
@@ -119,12 +122,32 @@ function createHub(config, { log = createLogger('hub'), registry = createRegistr
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'method not allowed' });
       if (pathname === '/healthz') return json(200, { ok: true, db: registry.kind, nodes: nodes.size });
-      if (pathname === '/api/nodes') return json(200, { nodes: [...nodes.values()].map(describe) });
+      if (pathname === '/api/nodes') {
+        return mayListNodes(req).then((verdict) => {
+          if (verdict === true) return json(200, { nodes: [...nodes.values()].map(describe) });
+          json(verdict.status, { error: verdict.error });
+        }).catch((err) => {
+          log.error(`request ${req.method} ${P.redactUrl(req.url)} failed: ${err.stack || err.message}`);
+          json(500, { error: 'internal error' });
+        });
+      }
       json(404, { error: 'not found' });
     } catch (err) {
       log.error(`request ${req.method} ${P.redactUrl(req.url)} failed: ${err.stack || err.message}`);
       json(500, { error: 'internal error' });
     }
+  }
+
+  // GET /api/nodes shows node names, versions and IP addresses: whoever sends a client token (of any scope) or an
+  // agent token may read it, in the x-gateway-token header or as Authorization: Bearer. Where clients or agents
+  // need no token, neither does this (whoever can connect without one learns as much), nor with publicNodes.
+  async function mayListNodes(req) {
+    if (config.publicNodes) return true;
+    const token = req.headers['x-gateway-token'] ?? P.bearer(req.headers.authorization) ?? null;
+    const verdicts = await Promise.all(['client', 'agent'].map((kind) => tokens.check(kind, token)));
+    if (verdicts.some((v) => v.ok || v.forbidden)) return true;
+    if (verdicts.some((v) => v.unavailable)) return { status: 503, error: 'the hub cannot check tokens right now (database unavailable); try again later' };
+    return { status: 401, error: 'send a client or agent token in the x-gateway-token header to list the nodes' };
   }
 
   function describe(agent) {
@@ -279,6 +302,17 @@ function createHub(config, { log = createLogger('hub'), registry = createRegistr
         return P.safeClose(agent.ws, P.CLOSE.FORBIDDEN, 'node name reserved for its bound token');
       }
     }
+    // A connected agent under this name that still answers keeps it: a newcomer whose token isn't bound to the
+    // name (the shared bootstrap token, an unbound one, or none) can't take a live node's sessions. One that doesn't
+    // answer within takeoverProbeMs is a half-dead connection after a network blip, and is replaced below.
+    const live = nodes.get(name);
+    if (live && live !== agent && agent.auth.nodeName !== name && await answers(live, takeoverProbeMs)) {
+      if (stopping || agent.ws.readyState !== WebSocket.OPEN) return;
+      log.warn(`agent from ${agent.remoteAddress} with ${agent.auth.label} refused: node ${name} is connected from ${live.remoteAddress} and still answers`);
+      P.safeSend(agent.ws, { type: 'error', message: `node name ${name} is in use by a connected agent; give each node a unique name` });
+      return P.safeClose(agent.ws, P.CLOSE.REPLACED, 'node name in use');
+    }
+    if (stopping || agent.ws.readyState !== WebSocket.OPEN) return;
     agent.name = name;
     agent.slots = slots;
     agent.info = {
@@ -305,6 +339,29 @@ function createHub(config, { log = createLogger('hub'), registry = createRegistr
     P.safeSend(agent.ws, { type: 'registered', name: agent.name });
     log.info(`node ${agent.name} registered from ${agent.remoteAddress} with ${agent.auth.label}: ${slots.length} slots, playwright ${agent.info.playwrightVersion}, ${agent.info.platform}`);
     syncDb(agent);
+  }
+
+  // Whether a connected agent answers a ping within ms.
+  function answers(agent, ms) {
+    return new Promise((resolve) => {
+      if (agent.ws.readyState !== WebSocket.OPEN) return resolve(false);
+      const done = (alive) => {
+        clearTimeout(timer);
+        agent.ws.off('pong', onPong);
+        agent.ws.off('close', onClose);
+        resolve(alive);
+      };
+      const onPong = () => done(true);
+      const onClose = () => done(false);
+      const timer = setTimeout(() => done(false), ms);
+      agent.ws.on('pong', onPong);
+      agent.ws.on('close', onClose);
+      try {
+        agent.ws.ping();
+      } catch {
+        done(false);
+      }
+    });
   }
 
   // Who `name` is reserved for (a label), or null. The connected node is checked first; a database error

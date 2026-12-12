@@ -194,21 +194,38 @@ test('agent reconnects and re-registers after a hub restart', async () => {
   assert.equal((await h.nextMessage(ws)).data.toString(), 'ping?');
 });
 
-test('a duplicate name replaces the old connection with 4409 and the old agent backs off', async () => {
-  const { url, hub, registry } = await h.startHub();
+test('a duplicate name is refused with 4409 while the node it names still answers, and backs off', async () => {
+  const { url, hub, registry } = await h.startHub({ takeoverProbeMs: 500 });
   const old = await h.startAgent(url, { name: 'twin' });
   await h.waitFor(() => old.registered, { what: 'old registered' });
   const codes = [];
   old.on('disconnected', (code) => codes.push(code));
 
   const usurper = await h.rawAgent(url);
-  assert.deepEqual(await h.register(usurper, 'twin', 1), { type: 'registered', name: 'twin' });
-  await h.waitFor(() => codes.length === 1, { what: 'old agent closed' });
-  assert.deepEqual(codes, [4409]);
-  await h.sleep(1500); // the normal reconnect backoff here is 100-400 ms
-  assert.equal(old.connected, false);
+  const refused = h.closed(usurper);
+  const answer = await h.register(usurper, 'twin', 1);
+  assert.equal(answer.type, 'error');
+  assert.match(answer.message, /in use by a connected agent/);
+  assert.equal((await refused).code, 4409);
+  await h.sleep(300);
+  assert.deepEqual(codes, []);
+  assert.equal(old.connected, true);
   assert.equal(hub.nodes.get('twin').ws.readyState, 1);
   assert.equal(registry.nodes.get('twin').online, 1);
+});
+
+test('a duplicate name replaces a connection that no longer answers, which then backs off', async () => {
+  const { url, hub, registry } = await h.startHub({ takeoverProbeMs: 500 });
+  const old = await h.rawAgent(url);
+  assert.equal((await h.register(old, 'twin', 2)).type, 'registered');
+  old._socket.pause(); // half-dead: it reads nothing, so it answers no ping
+  const replaced = h.closed(old);
+
+  const fresh = await h.rawAgent(url);
+  assert.deepEqual(await h.register(fresh, 'twin', 1), { type: 'registered', name: 'twin' });
+  old._socket.resume();
+  assert.equal((await replaced).code, 4409);
+  assert.equal(hub.nodes.get('twin').ws.readyState, 1);
   assert.equal(registry.nodes.get('twin').slots, 1);
 });
 
@@ -352,7 +369,7 @@ test('a malformed request line gets 400 and the hub keeps serving', async () => 
 });
 
 test('node names are case-insensitive: stored lower-case, routed and replaced regardless of case', async () => {
-  const { url, hub, registry } = await h.startHub();
+  const { url, hub, registry } = await h.startHub({ takeoverProbeMs: 500 });
   const first = await h.rawAgent(url);
   assert.deepEqual(await h.register(first, 'Runner-A'), { type: 'registered', name: 'runner-a' });
   assert.deepEqual([...hub.nodes.keys()], ['runner-a']);
@@ -364,9 +381,11 @@ test('node names are case-insensitive: stored lower-case, routed and replaced re
   assert.equal((await opened).type, 'open');
 
   // The same node in different case replaces the connection instead of becoming a second node.
+  first._socket.pause(); // (one that no longer answers: a live one keeps its name)
   const replaced = h.closed(first);
   const second = await h.rawAgent(url);
   assert.deepEqual(await h.register(second, 'runner-A'), { type: 'registered', name: 'runner-a' });
+  first._socket.resume();
   assert.equal((await replaced).code, 4409);
   assert.deepEqual([...hub.nodes.keys()], ['runner-a']);
   assert.deepEqual([...registry.nodes.keys()], ['runner-a']);
@@ -672,4 +691,23 @@ test('a waiting client whose row\'s scope was cleared is dropped with 401', asyn
   assert.equal(hub.queue.length, 0);
   second.send('still open');
   assert.equal((await h.nextMessage(second)).data.toString(), 'still open');
+});
+
+test('GET /api/nodes needs a client or agent token wherever either is required', async () => {
+  const list = async (http, headers = {}) => {
+    const res = await fetch(`${http}/api/nodes`, { headers });
+    return res.status;
+  };
+  const { http } = await h.startHub({ clientToken: 'client-s3cret', agentToken: 'agent-s3cret' });
+  assert.equal(await list(http), 401);
+  assert.equal(await list(http, { 'x-gateway-token': 'wrong' }), 401);
+  assert.equal(await list(http, { 'x-gateway-token': 'client-s3cret' }), 200);
+  assert.equal(await list(http, { authorization: 'Bearer agent-s3cret' }), 200);
+  assert.equal((await fetch(`${http}/healthz`)).status, 200); // the health check stays open
+
+  const open = await h.startHub();
+  assert.equal(await list(open.http), 200); // nobody needs a token, so this doesn't either
+
+  const pub = await h.startHub({ clientToken: 'client-s3cret', agentToken: 'agent-s3cret', publicNodes: true });
+  assert.equal(await list(pub.http), 200);
 });
