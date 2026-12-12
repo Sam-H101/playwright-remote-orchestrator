@@ -118,7 +118,8 @@ func (a *Agent) removeFilesAs(i int, user config.RunAs) {
 	}
 	cmd := exec.Command(self, proc.SweepFilesCommand, user.Home, browsers)
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
-	if err := proc.SetUser(cmd, user.UID, user.GID); err == nil {
+	err = proc.SetUser(cmd, user.UID, user.GID)
+	if err == nil {
 		err = cmd.Run()
 	}
 	if err != nil {
