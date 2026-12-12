@@ -111,7 +111,8 @@ Its run-servers get an allow-listed environment (system paths, `TEMP`, proxy var
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `mysql:` section of `src/database.yaml` | MySQL connection, only to create the tables, sync `hosts:` and free stale claims. Each run tries it once (5 s connect timeout); if MySQL is down the check runs anyway |
+| `CHECK_DB_HOUSEKEEPING` | `1` | `0` skips MySQL altogether (compose's checks set it): the hub creates the tables and frees its own claims. Legacy static `hosts:` are then synced only by `--fr true` |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `mysql:` section of `src/database.yaml` | MySQL connection, only to create the tables, sync `hosts:` and free stale claims. Each run tries it once (5 s connect timeout); if MySQL is down the check runs anyway. Never passed on to the check itself |
 | `GATEWAY_URL` | `ws://hub:4500` | The hub. The check gets `<GATEWAY_URL>/connect` as `PW_WS_ENDPOINT`; a `/connect/<node>/<slot>` address is refused |
 | `GATEWAY_CLIENT_TOKEN` | unset | Client token (bootstrap or managed), passed to the check in its environment; the check sends it in the `x-gateway-token` header, never in `PW_WS_ENDPOINT` |
 | `GATEWAY_NODE` | unset | Keep the check on this node or static host, appended as `?node=`. The hub still picks the slot |
