@@ -66,10 +66,45 @@ function removeOwned(dir, uid, removed, protect = []) {
   }
 }
 
-// Kills every process of user (from /etc/passwd: { name, uid, home }) but keep's, then removes what it owns in its
-// home and the temporary folders. Returns { killed, removed }.
-async function sweepUser(user, { keep = [], kill = process.kill, procDir = '/proc', tmpDirs = TMP_DIRS, wait = 100,
-  browsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH } = {}) {
+// What user owns in its home and the temporary folders, removed, leaving the browsers' install alone. Returns the
+// removed paths.
+function removeOwnedFiles(user, { tmpDirs = TMP_DIRS, browsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH } = {}) {
+  const removed = [];
+  const protect = [];
+  if (browsersPath && browsersPath !== '0') protect.push(path.resolve(browsersPath));
+  // Never the root of the file system, nor a home another user owns (a user without a home of its own has '/').
+  if (user.home && user.home !== '/') {
+    try {
+      const inHome = [...protect, path.join(user.home, '.cache', 'ms-playwright')];
+      if (fs.lstatSync(user.home).uid === user.uid) removeOwned(user.home, user.uid, removed, inHome);
+    } catch {}
+  }
+  for (const dir of tmpDirs) removeOwned(dir, user.uid, removed, protect);
+  return removed;
+}
+
+// The same, run as user itself in a child process: root in the runner container keeps no CAP_DAC_OVERRIDE or
+// CAP_FOWNER to remove another user's files with. Resolves to the number of paths removed.
+function removeOwnedFilesAs(user, opts = {}) {
+  if (typeof process.getuid === 'function' && process.getuid() === user.uid) {
+    return Promise.resolve(removeOwnedFiles(user, opts).length);
+  }
+  const { spawn } = require('node:child_process');
+  return new Promise((resolve, reject) => {
+    const args = JSON.stringify({ user: { uid: user.uid, home: user.home }, browsersPath: opts.browsersPath ?? process.env.PLAYWRIGHT_BROWSERS_PATH ?? '' });
+    const child = spawn(process.execPath, [__filename, args], {
+      uid: user.uid, gid: user.gid, env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'ignore'], cwd: '/',
+    });
+    let out = '';
+    child.stdout.setEncoding('utf8').on('data', (c) => { out += c; });
+    child.on('error', reject);
+    child.on('exit', (code) => (code === 0 ? resolve(Number(out.trim()) || 0) : reject(new Error(`clean-up exited with ${code}`))));
+  });
+}
+
+// Kills every process of user (from /etc/passwd: { name, uid, gid, home }) but keep's, then removes what it owns in
+// its home and the temporary folders, as user. Returns { killed, removed } (removed: a count).
+async function sweepUser(user, { keep = [], kill = process.kill, procDir = '/proc', wait = 100, removeFiles = removeOwnedFilesAs } = {}) {
   const keepSet = new Set(keep.filter((pid) => Number.isInteger(pid)));
   const killed = new Set();
   for (let round = 0; round < ROUNDS; round++) {
@@ -83,18 +118,14 @@ async function sweepUser(user, { keep = [], kill = process.kill, procDir = '/pro
     }
     await new Promise((resolve) => setTimeout(resolve, wait));
   }
-  const removed = [];
-  const protect = [];
-  if (browsersPath && browsersPath !== '0') protect.push(path.resolve(browsersPath));
-  // Never the root of the file system, nor a home another user owns (a user without a home of its own has '/').
-  if (user.home && user.home !== '/') {
-    try {
-      const inHome = [...protect, path.join(user.home, '.cache', 'ms-playwright')];
-      if (fs.lstatSync(user.home).uid === user.uid) removeOwned(user.home, user.uid, removed, inHome);
-    } catch {}
-  }
-  for (const dir of tmpDirs) removeOwned(dir, user.uid, removed, protect);
+  const removed = await removeFiles(user);
   return { killed: killed.size, removed };
 }
 
-module.exports = { sweepUser, processesOf };
+// Run as a script (by removeOwnedFilesAs, as the slot's user): node sweep.js '{"user":{...},"browsersPath":"..."}'.
+if (require.main === module) {
+  const { user, browsersPath } = JSON.parse(process.argv[2]);
+  process.stdout.write(String(removeOwnedFiles(user, { browsersPath }).length));
+}
+
+module.exports = { sweepUser, processesOf, removeOwnedFiles, removeOwnedFilesAs };

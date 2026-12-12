@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { sweepUser, processesOf } = require('../lib/sweep');
+const { sweepUser, processesOf, removeOwnedFiles } = require('../lib/sweep');
 
 const UID = 4242;
 
@@ -45,9 +45,8 @@ test('kills what the user left running and removes what it owns, but not run-ser
     killed.push([pid, sig]);
     fs.rmSync(path.join(w.proc, String(pid)), { recursive: true }); // it's gone
   };
-  const result = await sweepUser({ name: 'pwuser1', uid: me, home: w.home }, {
-    keep: [21], kill, procDir: w.proc, tmpDirs: [w.tmp], wait: 0, browsersPath: undefined,
-  });
+  const removeFiles = (user) => removeOwnedFiles(user, { tmpDirs: [w.tmp], browsersPath: undefined }).length;
+  const result = await sweepUser({ name: 'pwuser1', uid: me, home: w.home }, { keep: [21], kill, procDir: w.proc, wait: 0, removeFiles });
   // uid in /proc is UID, not me: nothing of me runs there, so only the files go.
   assert.deepEqual(killed, []);
   assert.equal(fs.existsSync(path.join(w.home, '.pki')), false);
@@ -56,9 +55,9 @@ test('kills what the user left running and removes what it owns, but not run-ser
   assert.equal(fs.existsSync(path.join(w.tmp, 'planted')), false);
   assert.equal(fs.existsSync('/etc/passwd'), true);
   assert.equal(fs.existsSync(path.join(w.tmp, 'link')), false);
-  assert.ok(result.removed.length >= 4);
+  assert.ok(result.removed >= 4);
 
-  const again = await sweepUser({ name: 'pwuser1', uid: UID, home: '/' }, { keep: [21], kill, procDir: w.proc, tmpDirs: [], wait: 0 });
+  const again = await sweepUser({ name: 'pwuser1', uid: UID, home: '/' }, { keep: [21], kill, procDir: w.proc, wait: 0, removeFiles: () => 0 });
   assert.deepEqual(killed, [[20, 'SIGKILL']]);
   assert.equal(again.killed, 1);
   assert.ok(fs.existsSync(path.join(w.proc, '21')) && fs.existsSync(path.join(w.proc, '22')));
@@ -69,7 +68,7 @@ test('leaves the browsers\' install alone wherever PLAYWRIGHT_BROWSERS_PATH puts
   const browsers = path.join(w.tmp, 'ms-playwright');
   fs.mkdirSync(path.join(browsers, 'chromium-1'), { recursive: true });
   fs.writeFileSync(path.join(w.tmp, 'other'), 'x');
-  await sweepUser({ name: 'u', uid: process.getuid(), home: '/' }, { procDir: w.proc, tmpDirs: [w.tmp], wait: 0, browsersPath: browsers });
+  removeOwnedFiles({ name: 'u', uid: process.getuid(), home: '/' }, { tmpDirs: [w.tmp], browsersPath: browsers });
   assert.equal(fs.existsSync(path.join(browsers, 'chromium-1')), true);
   assert.equal(fs.existsSync(path.join(w.tmp, 'other')), false);
 });

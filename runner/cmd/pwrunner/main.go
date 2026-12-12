@@ -8,6 +8,7 @@ import (
 	goruntime "runtime"
 
 	"github.com/Sam-H101/playwright-remote-orchestrator/runner/internal/cli"
+	"github.com/Sam-H101/playwright-remote-orchestrator/runner/internal/proc"
 	"github.com/Sam-H101/playwright-remote-orchestrator/runner/internal/runtime"
 )
 
@@ -62,6 +63,8 @@ func run(args []string) error {
 		return nodeCmd(args[1:])
 	case "selfcheck":
 		return selfcheckCmd(args[1:])
+	case proc.SweepFilesCommand: // internal: the agent runs it as a slot's user after each session
+		return sweepFilesCmd(args[1:])
 	case "version", "--version":
 		fmt.Println(versionLine())
 		return nil
@@ -77,4 +80,14 @@ func versionLine() string {
 	yes := map[bool]string{true: "yes", false: "no"}[embedded]
 	return fmt.Sprintf("pwrunner %s (%s, %s/%s) node v%s playwright-core %s embedded=%s",
 		version, goruntime.Version(), goruntime.GOOS, goruntime.GOARCH, runtime.NodeVersion, runtime.PlaywrightVersion, yes)
+}
+
+// sweepFilesCmd removes what the user it runs as owns in <home> and the temporary folders (see
+// proc.RemoveOwnedFiles). Not for people: the agent starts it as a slot's user after each session.
+func sweepFilesCmd(args []string) error {
+	if len(args) != 2 {
+		return cli.Usagef("usage: pwrunner %s <home> <browsers path>", proc.SweepFilesCommand)
+	}
+	proc.RemoveOwnedFiles(uint32(os.Getuid()), args[0], args[1])
+	return nil
 }

@@ -95,11 +95,34 @@ func (a *Agent) holdSlot(i int) func() {
 			if pid := a.slots[i-1].Status().PID; pid != nil {
 				keep = append(keep, *pid)
 			}
-			killed, removed := proc.SweepUser(user.UID, user.Home, keep, os.Getenv("PLAYWRIGHT_BROWSERS_PATH"))
-			if killed > 0 || len(removed) > 0 {
-				a.log.Infof("slot %d: after the session, stopped %d process(es) and removed %d item(s) of %s", i, killed, len(removed), user.Name)
+			if killed := proc.KillUserProcesses(user.UID, keep); killed > 0 {
+				a.log.Infof("slot %d: after the session, stopped %d leftover process(es) of %s", i, killed, user.Name)
 			}
+			a.removeFilesAs(i, user)
 		})
+	}
+}
+
+// removeFilesAs removes what user owns in its home and the temporary folders, as user itself (pwrunner
+// sweep-files): root in the runner container has no CAP_DAC_OVERRIDE or CAP_FOWNER to do it with.
+func (a *Agent) removeFilesAs(i int, user config.RunAs) {
+	browsers := os.Getenv("PLAYWRIGHT_BROWSERS_PATH")
+	if uint32(os.Geteuid()) == user.UID {
+		proc.RemoveOwnedFiles(user.UID, user.Home, browsers)
+		return
+	}
+	self, err := os.Executable()
+	if err != nil {
+		a.log.Warnf("slot %d: could not clean up %s's files after the session: %v", i, user.Name, err)
+		return
+	}
+	cmd := exec.Command(self, proc.SweepFilesCommand, user.Home, browsers)
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	if err := proc.SetUser(cmd, user.UID, user.GID); err == nil {
+		err = cmd.Run()
+	}
+	if err != nil {
+		a.log.Warnf("slot %d: could not clean up %s's files after the session: %v", i, user.Name, err)
 	}
 }
 

@@ -95,16 +95,22 @@ func removeOwned(dir string, uid uint32, protect []string, removed *[]string) {
 	}
 }
 
-// SweepUser kills every process of uid but keep's, then removes what uid owns in home and the temporary folders,
-// leaving the browsers' install (browsersPath, or ~/.cache/ms-playwright) alone. Between two checks on a slot, so a
-// check that got code running as the slot's user can't leave a process or a file (~/.pki/nssdb, ~/.fonts) for the
-// next one. The agent must run as root.
-func SweepUser(uid uint32, home string, keep []int, browsersPath string) (killed int, removed []string) {
-	return sweepUser("/proc", sweepTmpDirs, uid, home, keep, browsersPath, syscall.Kill, 100*time.Millisecond)
+// KillUserProcesses kills every process of uid but keep's, a few rounds over (a process can fork while a round
+// kills). Between two checks on a slot, so a check that got code running as the slot's user can't leave a
+// process for the next one. The agent must run as root (or have CAP_KILL).
+func KillUserProcesses(uid uint32, keep []int) int {
+	return killUserProcesses("/proc", uid, keep, syscall.Kill, 100*time.Millisecond)
 }
 
-func sweepUser(procDir string, tmpDirs []string, uid uint32, home string, keep []int, browsersPath string,
-	kill func(int, syscall.Signal) error, wait time.Duration) (int, []string) {
+// RemoveOwnedFiles removes what uid owns in home and the temporary folders, leaving the browsers' install
+// (browsersPath, or ~/.cache/ms-playwright) alone, so a check can't plant files the next browser on its slot
+// reads (~/.pki/nssdb, ~/.fonts). Run it as uid itself (pwrunner sweep-files): root in a container keeps no
+// CAP_DAC_OVERRIDE or CAP_FOWNER to remove another user's files with.
+func RemoveOwnedFiles(uid uint32, home, browsersPath string) []string {
+	return removeOwnedFiles(sweepTmpDirs, uid, home, browsersPath)
+}
+
+func killUserProcesses(procDir string, uid uint32, keep []int, kill func(int, syscall.Signal) error, wait time.Duration) int {
 	keepSet := map[int]bool{}
 	for _, pid := range keep {
 		keepSet[pid] = true
@@ -122,6 +128,10 @@ func sweepUser(procDir string, tmpDirs []string, uid uint32, home string, keep [
 		}
 		time.Sleep(wait)
 	}
+	return len(killedSet)
+}
+
+func removeOwnedFiles(tmpDirs []string, uid uint32, home, browsersPath string) []string {
 	var protect []string
 	if browsersPath != "" && browsersPath != "0" {
 		if abs, err := filepath.Abs(browsersPath); err == nil {
@@ -139,8 +149,11 @@ func sweepUser(procDir string, tmpDirs []string, uid uint32, home string, keep [
 	for _, dir := range tmpDirs {
 		removeOwned(dir, uid, protect, &removed)
 	}
-	return len(killedSet), removed
+	return removed
 }
 
 // SweepSupported says whether SweepUser does anything on this platform.
 const SweepSupported = true
+
+// SweepFilesCommand is pwrunner's internal command that runs RemoveOwnedFiles as a slot's user.
+const SweepFilesCommand = "sweep-files"

@@ -135,8 +135,8 @@ class Slot {
       await new Promise((resolve) => setTimeout(resolve, this.agent.t.sweepGraceMs));
       const keep = this.child ? [this.child.pid] : [];
       const { killed, removed } = await (this.agent.sweeper || sweepUser)(user, { keep });
-      if (killed || removed.length) {
-        log.info(`slot ${this.index}: after the session, stopped ${killed} process(es) and removed ${removed.length} item(s) of ${user.name}`);
+      if (killed || removed) {
+        log.info(`slot ${this.index}: after the session, stopped ${killed} process(es) and removed ${removed} item(s) of ${user.name}`);
       }
     })().catch((err) => log.warn(`slot ${this.index}: could not clean up after the session: ${err.message}`));
     return run;

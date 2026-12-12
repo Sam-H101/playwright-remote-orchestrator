@@ -38,7 +38,8 @@ func TestSweepKillsTheUsersProcessesAndRemovesItsFiles(t *testing.T) {
 		killed = append(killed, pid)
 		return os.RemoveAll(filepath.Join(proc, fmt.Sprint(pid)))
 	}
-	n, removed := sweepUser(proc, []string{tmp}, me, home, []int{13}, "", kill, 0)
+	n := killUserProcesses(proc, me, []int{13}, kill, 0)
+	removed := removeOwnedFiles([]string{tmp}, me, home, "")
 	if n != 1 || len(killed) != 1 || killed[0] != 10 {
 		t.Fatalf("killed %v (%d)", killed, n)
 	}
