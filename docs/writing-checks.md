@@ -64,7 +64,7 @@ python3 /app/main.py --fil <check.py> --fol /app/ -i <seconds>
 - `--fr true` creates the tables and syncs `hosts:`, then exits.
 - `main.py` claims no slot and counts no failures: the hub does both, and holds the check's connect while every slot that fits is busy.
 - A check that runs longer than `CHECK_TIMEOUT_S` (1800) is killed; its browser connection closes and the hub frees the slot.
-- MySQL is used only to create the tables, sync `hosts:` and free stale claims. Each run tries it once (5 s connect timeout); if MySQL is down the check runs anyway.
+- MySQL is used only to create the tables, sync `hosts:` and free stale claims. Each run tries it once (5 s connect timeout); if MySQL is down the check runs anyway. Checks routed through the hub don't need it: `CHECK_DB_HOUSEKEEPING=0` skips it, and then `main.py` needs no MySQL credentials (compose's checks run this way). Either way the check itself never gets the `DB_*` or `MYSQL_*` variables in its environment.
 
 All of `main.py`'s settings are in [Configuration](reference/configuration.md#checks).
 

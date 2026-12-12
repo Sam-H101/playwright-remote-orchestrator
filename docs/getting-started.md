@@ -10,7 +10,7 @@ This starts the whole grid on one machine with docker compose: MySQL, the hub, L
 ## Quick start
 
 ```sh
-cp .env.example .env     # set GATEWAY_AGENT_TOKEN, GATEWAY_CLIENT_TOKEN and GRID_ADMIN_TOKEN (e.g. openssl rand -hex 32)
+cp .env.example .env     # set GATEWAY_AGENT_TOKEN, GATEWAY_CLIENT_TOKEN, GRID_ADMIN_TOKEN, MYSQL_ROOT_PASSWORD and MYSQL_PASSWORD (e.g. openssl rand -hex 32)
 docker compose -f docker-compose.yaml -f docker-compose.mysql.yaml up -d --build --scale runner=2
 ```
 

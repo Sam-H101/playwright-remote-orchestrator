@@ -144,7 +144,7 @@ func TestPinsRequireHashesForUnpinnedVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := NodePin(NodeVersion, "windows", "amd64", "https://mirror.example/node/", "")
-	if err != nil || p.URL != "https://mirror.example/node/v22.23.4/node-v22.23.4-win-x64.zip" || p.SHA256 != NodePins["windows/amd64"].SHA256 {
+	if err != nil || p.URL != "https://mirror.example/node/v22.24.0/node-v22.24.0-win-x64.zip" || p.SHA256 != NodePins["windows/amd64"].SHA256 {
 		t.Fatal(p, err)
 	}
 }

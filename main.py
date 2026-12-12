@@ -22,6 +22,13 @@ HUB_FAILURE_MARKER = "hub_Failure"
 CHECK_TIMEOUT = int(os.environ.get("CHECK_TIMEOUT_S", "1800"))
 # The tables and the stale-claim sweep are housekeeping: with MySQL down, one quick try and the check runs.
 HOUSEKEEPING_CONNECT_TIMEOUT = 5
+# The hub creates the tables and frees its own claims, so checks routed through it don't need MySQL at all.
+# CHECK_DB_HOUSEKEEPING=0 skips it (compose sets it, and gives the checks no MySQL credentials or network).
+HOUSEKEEPING_OFF = ("0", "false", "no", "off")
+# Whoever can write the grid's database can mint access tokens and sessions for themselves, so the check
+# itself (code anyone with a check may change) never gets main.py's MySQL credentials in its environment.
+CHECK_ENV_DROPPED = ("DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME",
+                     "MYSQL_ROOT_PASSWORD", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DATABASE")
 
 # Playwright reports a refused handshake as "BrowserType.connect: WebSocket error: <url without its query>
 # <status> <reason>", with the hub's own message on the next line (which pytest starts with "E").
@@ -97,9 +104,14 @@ def redact(endpoint):
 
 
 def check_env(endpoint, base=None):
-    env = dict(os.environ if base is None else base)
+    env = {k: v for k, v in (os.environ if base is None else base).items() if k not in CHECK_ENV_DROPPED}
     env["PW_WS_ENDPOINT"] = endpoint
     return env
+
+
+def housekeeping_enabled(environ=None):
+    value = (os.environ if environ is None else environ).get("CHECK_DB_HOUSEKEEPING", "")
+    return value.strip().lower() not in HOUSEKEEPING_OFF
 
 
 def run_check(testfile, env):
@@ -154,12 +166,14 @@ def prepare_db(db, initialised):
     return initialised
 
 
-def run_test(testfile, endpoint, interval=None, db=None, sleep=time.sleep):
-    db = db or database.database()
+def run_test(testfile, endpoint, interval=None, db=None, sleep=time.sleep, housekeeping=None):
+    housekeeping = housekeeping_enabled() if housekeeping is None else housekeeping
+    db = db or (database.database() if housekeeping else None)
     initialised = False
     while True:
         try:
-            initialised = prepare_db(db, initialised)
+            if housekeeping:
+                initialised = prepare_db(db, initialised)
             return_code = datest(testfile, endpoint)
             if not interval:
                 return return_code
@@ -249,7 +263,8 @@ def main(argv=None):
                          'clients without a token')
 
     testfile = os.path.join(args.check_folder, args.testfile)
-    return 0 if run_test(testfile, endpoint, args.interval, db=database.database(cfg)) == 0 else 1
+    db = database.database(cfg) if housekeeping_enabled() else None
+    return 0 if run_test(testfile, endpoint, args.interval, db=db) == 0 else 1
 
 
 if __name__ == '__main__':
