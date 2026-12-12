@@ -1,5 +1,5 @@
 flask>=3.0,<4
 pymysql>=1.1,<2
 PyYAML>=6,<7
-cryptography>=42,<51
+cryptography>=51.0.1,<52
 PyJWT>=2.10.1,<3
