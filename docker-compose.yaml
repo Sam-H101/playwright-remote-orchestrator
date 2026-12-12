@@ -192,15 +192,13 @@ services:
       # takes no seeds and gives no codes, and checks can't save or reuse sign-ins. Seeds and sign-ins stored
       # under one key don't decrypt under another.
       GRID_SECRETS_KEY: ${GRID_SECRETS_KEY:-}
-      # The agent token only tells the Access page that the hub has one ("set"), never its value. The
-      # client token's value lets checks that connect with it also ask for MFA codes and use saved sign-ins,
-      # acting as an admin: they get every MFA secret, and the sign-ins that are Admins' or shared with Admin
-      # (while such a share still reaches admins: see Sharing in the README).
-      # Once people use client tokens of their own, it can be left out here, after giving the checks in
-      # docker-compose.poc.yaml that ask the UI a GRID_MFA_TOKEN of their own (in .env). The Access page then
-      # asks for "Every access token" to make the grid's first client token or delete its last.
+      # The agent token only tells the Access page that the hub has one ("set"), never its value.
       GATEWAY_AGENT_TOKEN: ${GATEWAY_AGENT_TOKEN:+set}
-      GATEWAY_CLIENT_TOKEN: ${GATEWAY_CLIENT_TOKEN:-}
+      # Only "set" by default, so the Access page knows the hub has a bootstrap client token but the UI never takes
+      # it as one: every check holds GATEWAY_CLIENT_TOKEN, and as a Grid UI credential it acts as an admin (every
+      # MFA code and saved sign-in). Give the checks that need codes or saved sign-ins their own token as
+      # GRID_MFA_TOKEN. To have the UI accept the bootstrap token again, set GRID_UI_GATEWAY_CLIENT_TOKEN to its value.
+      GATEWAY_CLIENT_TOKEN: ${GRID_UI_GATEWAY_CLIENT_TOKEN:-${GATEWAY_CLIENT_TOKEN:+set}}
     volumes:
       - ./src/database.yaml:/app/src/database.yaml:ro
       # A provider behind a private CA:
