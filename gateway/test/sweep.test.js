@@ -9,6 +9,9 @@ const { sweepUser, processesOf, removeOwnedFiles } = require('../lib/sweep');
 
 const UID = 4242;
 
+// The sweep runs only on Linux agents (Slot.ownUser); these need POSIX uids and file owners.
+const posixOnly = { skip: typeof process.getuid !== 'function' && 'POSIX uids only; the sweep runs on Linux agents' };
+
 // A /proc of the given processes ({pid: [uid, state]}), and a home and a temporary folder.
 function world(procs) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-'));
@@ -30,7 +33,7 @@ test('finds the user\'s live processes, leaving out run-server and the dead', ()
   assert.deepEqual(processesOf(UID, new Set([13]), w.proc).sort(), [10]);
 });
 
-test('kills what the user left running and removes what it owns, but not run-server, others\' files or the browsers', async () => {
+test('kills what the user left running and removes what it owns, but not run-server, others\' files or the browsers', posixOnly, async () => {
   const w = world({ 20: [UID], 21: [UID], 22: [1000] });
   const me = process.getuid();
   // Files the user owns are those whose owner is the test's own uid here.
@@ -63,7 +66,7 @@ test('kills what the user left running and removes what it owns, but not run-ser
   assert.ok(fs.existsSync(path.join(w.proc, '21')) && fs.existsSync(path.join(w.proc, '22')));
 });
 
-test('leaves the browsers\' install alone wherever PLAYWRIGHT_BROWSERS_PATH puts it', async () => {
+test('leaves the browsers\' install alone wherever PLAYWRIGHT_BROWSERS_PATH puts it', posixOnly, async () => {
   const w = world({});
   const browsers = path.join(w.tmp, 'ms-playwright');
   fs.mkdirSync(path.join(browsers, 'chromium-1'), { recursive: true });
