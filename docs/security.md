@@ -32,6 +32,14 @@ That browser can also reach any address the runner can.
 - **On a host without Docker**, do the same with the host's firewall: on Linux, an `iptables` rule with `-m owner --uid-owner` for each of the browsers' users (see [Linux or macOS host](deployment/linux-macos.md#block-internal-networks)).
 - **On Kubernetes**, use a NetworkPolicy.
 
+## The database {#the-database}
+
+The hub and the Grid UI look up access tokens, users, roles and sign-in sessions in MySQL, so whoever can write that database can make an agent token (and receive other checks' sessions, sign-ins and codes included) or a client token that acts as an admin (and get every MFA code and saved sign-in). Treat the database credentials like the admin token.
+
+- `docker-compose.mysql.yaml` requires `MYSQL_ROOT_PASSWORD` and `MYSQL_PASSWORD` and has no defaults; generate each with `openssl rand -hex 32`.
+- MySQL is on a network of its own (`db`, internal) with the hub and the Grid UI only. The checks are not on it and get no `DB_*` variables (`CHECK_DB_HOUSEKEEPING=0`); with your own MySQL server, keep the checks' hosts from reaching it too.
+- `main.py` never passes `DB_*` or `MYSQL_*` on to the check it runs. A check container that mounts `./src` can still read `src/database.yaml`: keep the real password in `.env`, not there.
+
 ## Transport
 
 The hub port speaks plain `ws://` (tokens included). Across any network you don't trust, put a TLS-terminating reverse proxy (nginx, Caddy, Traefik, ...) in front of it, use `wss://` URLs for the agents and `GATEWAY_URL`, and allow WebSocket upgrades and long-lived connections (the agent reconnects if it hears nothing for 45 s). Where you can, also limit the hub port to your runner hosts' addresses.

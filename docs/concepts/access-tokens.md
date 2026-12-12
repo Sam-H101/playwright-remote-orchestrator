@@ -7,7 +7,7 @@ Agents need an **agent token** to register and checks need a **client token** to
 `GATEWAY_AGENT_TOKEN` and `GATEWAY_CLIENT_TOKEN` on the hub.
 
 - They work even while MySQL is down, and the compose runners and example check use them, so compose requires both.
-- They can't be revoked from the UI. To rotate one, change it in `.env` and run the same `docker compose ... up -d` again, which recreates the hub, the runners, the checks and the Grid UI (which takes `GATEWAY_CLIENT_TOKEN` for [MFA codes](../grid-ui/mfa-secrets.md) and [saved sign-ins](../grid-ui/saved-sign-ins.md)) with the new value.
+- They can't be revoked from the UI. To rotate one, change it in `.env` and run the same `docker compose ... up -d` again, which recreates the hub, the runners, the checks and the Grid UI with the new value (the Grid UI takes it for [MFA codes](../grid-ui/mfa-secrets.md) and [saved sign-ins](../grid-ui/saved-sign-ins.md) only when `GRID_UI_GATEWAY_CLIENT_TOKEN` is set).
 - A hub run outside compose may leave them unset and use managed tokens only.
 - They have no [token scope](#token-scopes).
 

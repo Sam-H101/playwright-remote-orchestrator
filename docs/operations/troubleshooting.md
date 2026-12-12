@@ -74,7 +74,7 @@ The agent itself stops with an error for an invalid setting (a non-`ws://` hub U
 | Actions refused through a DNS alias or proxy name | Add the name to `GRID_UI_ALLOWED_HOSTS`, or set `GRID_UI_PUBLIC_URL` |
 | Single sign-on fails | See [Single sign-on troubleshooting](../sso/troubleshooting.md) |
 | Copied commands show `ws://hub:4500` or the wrong host | Set `GATEWAY_PUBLIC_URL`, or the **Hub address** field next to the command ([Hub address](../grid-ui/index.md#hub-address)) |
-| Checks get 401 from the UI after removing `GATEWAY_CLIENT_TOKEN` from `grid_ui` | Give those checks a client token of their own as `GRID_MFA_TOKEN` ([Client tokens](../grid-ui/users-and-roles.md#client-tokens)) |
+| Checks get 401 from the UI asking for MFA codes or saved sign-ins with `GATEWAY_CLIENT_TOKEN` (compose no longer gives the UI its value) | Give those checks a client token of their own as `GRID_MFA_TOKEN` ([Client tokens](../grid-ui/users-and-roles.md#client-tokens)) |
 
 ## Database
 

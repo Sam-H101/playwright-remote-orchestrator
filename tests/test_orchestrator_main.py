@@ -97,6 +97,27 @@ def test_check_env_sets_only_the_endpoint():
     assert env == {"PATH": "x", "PW_WS_ENDPOINT": ENDPOINT}
 
 
+def test_check_env_keeps_the_database_credentials_from_the_check():
+    base = {"PATH": "x", "DB_HOST": "mysql", "DB_USER": "orchestrator", "DB_PASSWORD": "pw", "DB_NAME": "o",
+            "DB_PORT": "3306", "MYSQL_PASSWORD": "pw", "MYSQL_ROOT_PASSWORD": "root", "GATEWAY_CLIENT_TOKEN": "t"}
+    env = main.check_env(ENDPOINT, base)
+    assert env == {"PATH": "x", "GATEWAY_CLIENT_TOKEN": "t", "PW_WS_ENDPOINT": ENDPOINT}
+
+
+@pytest.mark.parametrize("value, enabled", [(None, True), ("", True), ("1", True), ("0", False),
+                                            ("false", False), (" OFF ", False), ("no", False)])
+def test_housekeeping_switch(value, enabled):
+    assert main.housekeeping_enabled({} if value is None else {"CHECK_DB_HOUSEKEEPING": value}) is enabled
+
+
+def test_without_housekeeping_the_check_never_touches_mysql(monkeypatch, logs):
+    seen = fake_check(monkeypatch, (0, "ok"))
+    monkeypatch.setattr(main.database, "database", lambda *a, **k: pytest.fail("no database without housekeeping"))
+    assert main.run_test("example.py", ENDPOINT, 0, sleep=None, housekeeping=False) == 0
+    assert seen["env"]["PW_WS_ENDPOINT"] == ENDPOINT
+    assert "MySQL" not in logs.text
+
+
 def test_check_env_does_not_mutate_os_environ():
     main.check_env(ENDPOINT)
     assert os.environ.get("PW_WS_ENDPOINT") != ENDPOINT

@@ -25,8 +25,8 @@ docker compose -f docker-compose.yaml -f docker-compose.mysql.yaml up -d --build
 | `runner` | named after the container ID | `playwright_orchestrator_runner` (`docker/runner/Dockerfile`) | none | `runners` |
 | `web` | `python_playwright` | `playwright_orchestrator_web` (`docker/python/Dockerfile`); builds the image and exits | none | `playwright` |
 | `example_playwright` | `example_playwright` | `playwright_orchestrator_web` | none | `playwright` |
-| `grid_ui` | `playwright_grid_ui` | `docker/ui/Dockerfile` | `127.0.0.1:4444:4444` | `playwright` |
-| `mysql` (`docker-compose.mysql.yaml`) | `playwright_mysql` | `mysql:8.4` | none | `playwright` |
+| `grid_ui` | `playwright_grid_ui` | `docker/ui/Dockerfile` | `127.0.0.1:4444:4444` | `playwright` (and `db` with `docker-compose.mysql.yaml`) |
+| `mysql` (`docker-compose.mysql.yaml`) | `playwright_mysql` | `mysql:8.4` | none | `db` |
 
 - The hub has a health check on `GET /healthz`; the runners start once it is healthy. Its `start_period` (120 s) covers the hub waiting for MySQL on first boot.
 - The runners have no `container_name` and no ports, so `--scale runner=N` works. Each registers under its container hostname as an [ephemeral node](../concepts/hub-and-nodes.md#ephemeral-nodes).
@@ -38,10 +38,13 @@ docker compose -f docker-compose.yaml -f docker-compose.mysql.yaml up -d --build
 
 | Network | Subnet | Members |
 | --- | --- | --- |
-| `playwright` | `172.50.221.0/24` | hub, checks, Grid UI, MySQL |
+| `playwright` | `172.50.221.0/24` | hub, checks, Grid UI |
 | `runners` | `172.50.222.0/24` | hub and runners only |
+| `db` (`docker-compose.mysql.yaml`) | `172.50.223.0/24` | MySQL, hub and Grid UI only; `internal` |
 
 A check controls a browser on a runner, so the runners sit on a network of their own with the hub and nothing else: a check can't reach MySQL, the Grid UI or the checks' containers through them. See [Security](../security.md#network).
+
+The checks themselves can't reach MySQL either, and get no credentials for it: whoever can write the database can mint access tokens and sessions for themselves. See [Security](../security.md#the-database).
 
 ## The runner container's privileges {#the-runner-containers-privileges}
 
@@ -63,9 +66,9 @@ security_opt: ["no-new-privileges:true"]
 
 ## Database
 
-- With `docker-compose.mysql.yaml`, the `MYSQL_*` variables set the credentials (default `orchestrator` / `orchestrator`) and `DB_*` is ignored.
+- With `docker-compose.mysql.yaml`, the `MYSQL_*` variables set the credentials and `DB_*` is ignored. `MYSQL_ROOT_PASSWORD` and `MYSQL_PASSWORD` are required (`openssl rand -hex 32`). An existing `mysql_data` volume keeps the passwords it was created with (before 2026-12 the defaults were `change-me-root` and `orchestrator`): change them in MySQL with `ALTER USER`, then in `.env`.
 - To use an existing MySQL server instead, leave out `docker-compose.mysql.yaml` and set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `.env`.
-- The hub, the checks and the UI all create the tables from `src/schema.sql` on startup; nothing has to be seeded.
+- The hub and the UI create the tables from `src/schema.sql` on startup; nothing has to be seeded. The compose checks set `CHECK_DB_HOUSEKEEPING=0` and never connect to MySQL.
 - People's names go into some existing tables, so they must be utf8mb4 (MySQL 8's default). See [Users and roles](../grid-ui/users-and-roles.md#tables) for a database upgraded from MySQL 5.7.
 
 ## Proof-of-concept checks

@@ -164,6 +164,10 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Always resolve the base images afresh, and build a release from scratch: a cached apt-get or npm
+          # layer would otherwise keep shipping the packages of the release before, security fixes missing.
+          pull: true
+          no-cache: ${{ inputs.version != '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 

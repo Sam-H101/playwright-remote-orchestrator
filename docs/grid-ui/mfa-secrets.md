@@ -43,7 +43,7 @@ Sites accept each code once, so the UI hands out each 30 s window of a secret on
 
 ## Who may ask
 
-A check asks with its client token: a managed client token from the Access page, or the bootstrap `GATEWAY_CLIENT_TOKEN`, which compose passes to the UI for this (the UI ignores a value shorter than 16 characters). `mfa.code()` sends `GRID_MFA_TOKEN`, else `GATEWAY_CLIENT_TOKEN`, so compose checks need nothing extra while compose gives the UI `GATEWAY_CLIENT_TOKEN` (see [Users and roles](users-and-roles.md#client-tokens) before taking it out).
+A check asks with its client token: a managed client token from the Access page, given to the check as `GRID_MFA_TOKEN`. `mfa.code()` sends `GRID_MFA_TOKEN`, else `GATEWAY_CLIENT_TOKEN`. Compose gives the UI only the word `set` for `GATEWAY_CLIENT_TOKEN`, so the UI doesn't take the bootstrap token: every check holds it, and in the UI it would act as an admin. Set `GRID_UI_GATEWAY_CLIENT_TOKEN` to its value in `.env` to have the UI accept it again (the UI ignores a value shorter than 16 characters).
 
 - Wrong tokens count towards the admin sign-in limit (429 after 20 from one address in 5 minutes).
 - A client token gets codes for the secrets its owner can use: their own, those shared with them or a role of theirs, and with "Every MFA secret" every one. Legacy tokens, tokens made with the admin token and `GATEWAY_CLIENT_TOKEN` act as an admin and get them all.

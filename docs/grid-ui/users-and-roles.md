@@ -106,7 +106,7 @@ A client token acts as whoever made it, with their permissions at the time of ea
 
 - Legacy tokens, tokens made with the admin token and `GATEWAY_CLIENT_TOKEN` act as an admin and get every MFA secret, and the saved sign-ins that are Admins', or shared with Admin for as long as each one's owner keeps at least the permissions they had when it was shared (see [Sharing](#sharing)).
 - The Access page counts the client tokens that act as an admin: **Give to…** each one to the person whose checks use it (only ever that way round: a token someone owns never changes hands).
-- Once people use their own tokens, `GATEWAY_CLIENT_TOKEN` can come out of `grid_ui`'s environment, but compose's checks ask the Grid UI with it: give those that use MFA codes or saved sign-ins (`poc_totp_login`, `poc_signin_reuse`) a client token of their own as `GRID_MFA_TOKEN` in `.env` first, or they get 401, and count as wrong tokens towards the guessing limit. Without it, the Access page also asks for "Every access token" to make the grid's first client token or delete its last (below).
+- Compose doesn't give `grid_ui` the value of `GATEWAY_CLIENT_TOKEN` (only `set`, so the Access page knows the hub has one): give the checks that use MFA codes or saved sign-ins (`poc_totp_login`, `poc_signin_reuse`) a client token of their own as `GRID_MFA_TOKEN` in `.env`, or they get 401, and count as wrong tokens towards the guessing limit. `GRID_UI_GATEWAY_CLIENT_TOKEN` set to the token's value makes the UI accept it again, as an admin.
 - A token whose owner is disabled, or no longer known, gets nothing (403 `owner_disabled`), never an admin's access.
 
 ## The grid's first client token, and its last

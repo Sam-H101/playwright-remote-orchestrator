@@ -4,7 +4,7 @@ package runtime
 
 import _ "embed"
 
-//go:embed files/node-v22.23.4-win-x64.zip
+//go:embed files/node-v22.24.0-win-x64.zip
 var embeddedNode []byte
 
 // Embedded returns the Node zip and playwright-core tarball built into this exe (their pinned
