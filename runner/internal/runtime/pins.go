@@ -21,13 +21,13 @@ type Pin struct {
 func (p Pin) File() string { return path.Base(p.URL) }
 
 // Update with `go run ./tools/updatepins --node <v>`.
-var NodeVersion = "22.23.4"
+var NodeVersion = "22.24.0"
 
 var NodePins = map[string]Pin{ // key "<goos>/<goarch>"
-	"windows/amd64": {"https://nodejs.org/dist/v22.23.4/node-v22.23.4-win-x64.zip", "cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20", 35604229},
-	"windows/arm64": {"https://nodejs.org/dist/v22.23.4/node-v22.23.4-win-arm64.zip", "a8b8cd79cbbb3062435f449591d98dd63730bbbf30ce2d7cc3a6376c236cb111", 31332011},
-	"linux/amd64":   {"https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-x64.tar.gz", "b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406", 0},
-	"linux/arm64":   {"https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-arm64.tar.gz", "f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9", 0},
+	"windows/amd64": {"https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip", "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366", 35732120},
+	"windows/arm64": {"https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-arm64.zip", "05f458a6f16a9f035b1ee8e007416892b081fc3e3ce89f8f60feba99a8efae61", 31377385},
+	"linux/amd64":   {"https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz", "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463", 56917695},
+	"linux/arm64":   {"https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.gz", "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85", 56725471},
 }
 
 // PlaywrightVersion is the one runner/playwright pins, which Dependabot updates.
