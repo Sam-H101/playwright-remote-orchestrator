@@ -7,7 +7,7 @@ The hub serves on one port (`HUB_PORT`, 4500):
 | Path | Is |
 | --- | --- |
 | `GET /healthz` | Health; no token |
-| `GET /api/nodes` | Connected nodes, with names, versions and IP addresses; no token |
+| `GET /api/nodes` | Connected nodes, with names, versions and IP addresses; needs a client or agent token where the hub requires tokens (401 without), unless `GATEWAY_PUBLIC_NODES=1` |
 | `/connect` (WebSocket) | Clients (see [Routing](../concepts/routing.md)) |
 | `/agent`, `/agent/data/<id>` (WebSocket) | Agents |
 | `/connect/<node>/<slot>` | Removed: answers 503 with a message pointing to `/connect` |

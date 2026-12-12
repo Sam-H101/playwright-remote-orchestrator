@@ -4,7 +4,7 @@ A check controls a real browser on a runner host. Whoever can open a session can
 
 ## Tokens
 
-- **Agent tokens decide who can register a node.** Anyone with an unbound one (or `GATEWAY_AGENT_TOKEN`) can register under an existing node's name and receive that node's browser sessions, unless that node uses a [bound token](concepts/access-tokens.md#binding). Treat them as secrets.
+- **Agent tokens decide who can register a node.** Anyone with an unbound one (or `GATEWAY_AGENT_TOKEN`) can register a node, and take the name of a node that is offline or no longer answers, and so receive its browser sessions; a node that is connected and answers keeps its name. A [bound token](concepts/access-tokens.md#binding) reserves the name even while its node is offline. Treat them as secrets.
 - **Client tokens decide who can open a browser on your runners.** Without them the hub would be an open browser proxy into your runners' network. Clients send theirs in the `x-gateway-token` header (or `Authorization: Bearer`). The hub refuses one in the URL (`?gateway_token=`), which logs, proxies and shell history keep, unless `GATEWAY_ALLOW_QUERY_TOKEN` is set; replace a token that has been in a URL. Give each pipeline the narrowest token that works: a leaked client token whose [token scope](concepts/access-tokens.md#token-scopes) is only seeing the grid can't open a browser, get an MFA code or use a saved sign-in.
 - **Logging.** The hub logs a managed token only by its first 12 characters and id, never logs the bootstrap tokens, and blanks `gateway_token` in any URL it logs. MySQL keeps only a managed token's sha256 and first 12 characters. `main.py` never logs the client token. The Grid UI's log holds no seed, code, token, cookie value, authorization code or saved sign-in state.
 - **Storage on runners.** `pwrunner` keeps the token in `agent.token`, readable only by SYSTEM and Administrators, and never on a command line, in a log or in a JSON file. On Linux, keep it in an env file of mode 600 (`runner.env`, `/etc/playwright-agent.env`).
@@ -16,6 +16,8 @@ A check controls a browser on the runner, and that browser can read any file its
 - **Runner image.** It starts the agent as root and runs each slot's run-server as a user of its own, `pwuser1`, `pwuser2` and so on (`RUN_SERVER_USER=pwuser{slot}`), and compose leaves the agent only the capabilities to switch user and stop them.
 - **Linux or macOS host.** Run the agent the same way (see [the systemd example](deployment/linux-macos.md#run-it-as-a-service-systemd)); `pwrunner run` takes the same `--run-server-user`. The agent must start as root, and no slot's user can be root or be another slot's.
 - **Windows.** The `pwrunner` service runs each slot's run-server as a local account of its own, which can read what Users can but not `agent.token` or the other slots' profiles (see [Browser accounts](deployment/windows.md#browser-accounts)). `pwrunner run` in a console runs them as the console's user and warns about it.
+
+- **After every session** on a slot whose user no other slot shares (Linux, the runner image, the Node agent and `pwrunner`), the agent gives run-server a second to close its browser, then kills every other process of that user and removes what the user owns in its home and in `/tmp`, `/var/tmp` and `/dev/shm` (the browsers' install, `PLAYWRIGHT_BROWSERS_PATH`, is left alone). A check that got code running as the slot's user, through a browser exploit say, can't leave a process watching the next check on that slot, nor plant files the next browser reads (certificates in `~/.pki/nssdb`, fonts, settings). The slot takes its next session once that's done.
 
 A user per slot also keeps checks that run at the same time on one node apart: Playwright keeps each browser's profile (cookies, storage) in a folder only its user can open, so with one user for every slot a check could read another's. The agent warns at startup when slots share a user, and when no `RUN_SERVER_USER` is set at all.
 
@@ -44,7 +46,7 @@ The hub and the Grid UI look up access tokens, users, roles and sign-in sessions
 
 The hub port speaks plain `ws://` (tokens included). Across any network you don't trust, put a TLS-terminating reverse proxy (nginx, Caddy, Traefik, ...) in front of it, use `wss://` URLs for the agents and `GATEWAY_URL`, and allow WebSocket upgrades and long-lived connections (the agent reconnects if it hears nothing for 45 s). Where you can, also limit the hub port to your runner hosts' addresses.
 
-`GET /healthz` and `GET /api/nodes` on the hub need no token; they show node names, versions and IP addresses.
+`GET /healthz` needs no token and shows only whether the hub and its database are up and how many nodes are connected. `GET /api/nodes` shows node names, versions and IP addresses, so it needs a client or agent token wherever the hub requires tokens (`GATEWAY_PUBLIC_NODES=1` opens it).
 
 ## The Grid UI
 

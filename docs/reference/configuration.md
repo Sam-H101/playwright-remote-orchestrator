@@ -51,6 +51,7 @@ Read by `gateway/hub.js` (`gateway/lib/config.js`). Integer settings outside the
 | `TOKEN_CACHE_S` | `10` | How long a managed token lookup is cached (an unknown token: 2 s). A revoked token can still open new connections this long |
 | `TOKEN_RECHECK_S` | `15` | How often the tokens of connected agents are checked again; revoked or expired ones are closed |
 | `GATEWAY_ALLOW_OPEN_AGENTS`, `GATEWAY_ALLOW_OPEN_CLIENTS` | off | `1`: let tokenless agents / clients in again once every managed token of the kind is revoked (see [Access tokens](../concepts/access-tokens.md#when-the-hub-requires-a-token)) |
+| `GATEWAY_PUBLIC_NODES` | off | `1`: anyone may read `GET /api/nodes` (node names, versions, IP addresses). Off, it needs a client token (any scope) or an agent token in the `x-gateway-token` header (or `Authorization: Bearer`) wherever the hub requires tokens |
 | `GATEWAY_ALLOW_QUERY_TOKEN` | off | `1`: accept a client token in the URL (`/connect?gateway_token=`), with a warning in the log for each client, while old checks are moved to the header. Off, the hub refuses it with 401: a token in a URL ends up in logs, proxies and shell history |
 | `HUB_DB` | `mysql` | `mysql` or `memory` |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `mysql`, `3306`, `orchestrator` x3 | MySQL connection. The hub waits up to about 2 minutes for MySQL at startup |
