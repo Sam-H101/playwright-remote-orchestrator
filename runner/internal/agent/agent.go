@@ -32,13 +32,14 @@ type Agent struct {
 	sessions   *session.Manager
 	writer     *status.Writer
 	statusMu   sync.Mutex
+	slotBusy   []sync.Mutex                         // slot i-1's: held from a session's open until the slot is swept after it
 	OnSlowSlot func(index int, delay time.Duration) // the service raises an Event Log warning
 }
 
 // New builds an agent. Settings.Watchdog must name parent-watchdog.js on disk.
 func New(s config.Settings, version string, log *logging.Logger) *Agent {
 	log.Redact(s.Token.Value())
-	a := &Agent{s: s, version: version, pwVersion: config.PlaywrightVersion(s.PlaywrightCLI), log: log}
+	a := &Agent{s: s, version: version, pwVersion: config.PlaywrightVersion(s.PlaywrightCLI), log: log, slotBusy: make([]sync.Mutex, s.Slots)}
 	a.writer = status.NewWriter(s.StatusFile, log)
 	for i := 1; i <= s.Slots; i++ {
 		a.slots = append(a.slots, slot.New(slot.Options{
@@ -69,8 +70,75 @@ func New(s config.Settings, version string, log *logging.Logger) *Agent {
 			return s.BasePort + i - 1, a.slots[i-1].Path(), true
 		},
 		Report: a.hub.SendOpenFailed,
+		Hold:   a.holdSlot,
 	})
 	return a
+}
+
+// holdSlot waits until slot i is free and returns what frees it again. Where the slot's run-server runs as a user
+// no other slot shares (Linux), freeing it first sweeps that user: run-server gets SweepGraceMs to close its
+// browser, then every other process of the user is killed and what it owns in its home and the temporary folders
+// is removed, so the next check on the slot finds nothing the last one left.
+func (a *Agent) holdSlot(i int) func() {
+	user, ok := ownSlotUser(a.s, i)
+	if !ok || i > len(a.slotBusy) {
+		return func() {}
+	}
+	mu := &a.slotBusy[i-1]
+	mu.Lock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			defer mu.Unlock()
+			time.Sleep(time.Duration(a.s.Timings.SweepGraceMs) * time.Millisecond)
+			var keep []int
+			if pid := a.slots[i-1].Status().PID; pid != nil {
+				keep = append(keep, *pid)
+			}
+			if killed := proc.KillUserProcesses(user.UID, keep); killed > 0 {
+				a.log.Infof("slot %d: after the session, stopped %d leftover process(es) of %s", i, killed, user.Name)
+			}
+			a.removeFilesAs(i, user)
+		})
+	}
+}
+
+// removeFilesAs removes what user owns in its home and the temporary folders, as user itself (pwrunner
+// sweep-files): root in the runner container has no CAP_DAC_OVERRIDE or CAP_FOWNER to do it with.
+func (a *Agent) removeFilesAs(i int, user config.RunAs) {
+	browsers := os.Getenv("PLAYWRIGHT_BROWSERS_PATH")
+	if uint32(os.Geteuid()) == user.UID {
+		proc.RemoveOwnedFiles(user.UID, user.Home, browsers)
+		return
+	}
+	self, err := os.Executable()
+	if err != nil {
+		a.log.Warnf("slot %d: could not clean up %s's files after the session: %v", i, user.Name, err)
+		return
+	}
+	cmd := exec.Command(self, proc.SweepFilesCommand, user.Home, browsers)
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	err = proc.SetUser(cmd, user.UID, user.GID)
+	if err == nil {
+		err = cmd.Run()
+	}
+	if err != nil {
+		a.log.Warnf("slot %d: could not clean up %s's files after the session: %v", i, user.Name, err)
+	}
+}
+
+// ownSlotUser is slot i's run-server user when no other slot shares it and sweeping works here (Linux).
+func ownSlotUser(s config.Settings, i int) (config.RunAs, bool) {
+	user, ok := slotUser(s, i)
+	if !ok || !proc.SweepSupported {
+		return config.RunAs{}, false
+	}
+	for j, other := range s.RunAs {
+		if j != i-1 && other.UID == user.UID {
+			return config.RunAs{}, false
+		}
+	}
+	return user, true
 }
 
 // childEnv is slot i's run-server environment: the allow-list of decision 14 plus the watchdog preload. The

@@ -10,7 +10,7 @@ The hub (`gateway/hub.js`) is the one address every runner host and every check 
 | `/agent` | Agents (WebSocket) | The control channel: registration, heartbeats, session requests |
 | `/agent/data/<id>` | Agents (WebSocket) | One data channel per browser session |
 | `GET /healthz` | Anyone | Health; needs no token |
-| `GET /api/nodes` | Anyone | The connected nodes; needs no token, and shows node names, versions and IP addresses |
+| `GET /api/nodes` | A client or agent token | The connected nodes, with names, versions and IP addresses. Send the token in `x-gateway-token` (or `Authorization: Bearer`); any client token scope will do. Open where the hub requires no tokens, or with `GATEWAY_PUBLIC_NODES=1` |
 
 The hub keeps nodes, slots, slot health and claims in MySQL (`HUB_DB=mysql`, the default). `HUB_DB=memory` runs it without a database, for testing only. It waits up to about 2 minutes for MySQL at startup and runs `src/schema.sql` (`SCHEMA_PATH`).
 
@@ -43,7 +43,7 @@ Each agent runs N slots (`--slots` / `SLOTS`, 1-64, default 4). A slot is one `p
 ## Node names {#node-names}
 
 - Node names are case-insensitive and stored lower-case (`Runner-A` registers as `runner-a`): `[A-Za-z0-9._-]`, up to 128 characters. The default is the host name.
-- A name must be unique. A second agent with the same name takes over the node and the first one is disconnected (and waits 30 s before trying again). A node that registered with a token [bound to its name](access-tokens.md#binding) can only be taken over by a token bound to the same name.
+- A name must be unique. While the agent connected under a name still answers (the hub pings it, for up to 5 s), a second agent with the same name is refused with 4409 and waits 30 s before trying again: whoever holds the shared `GATEWAY_AGENT_TOKEN` or an unbound token can't take a live node's sessions. A connection that doesn't answer (half-dead after a network blip) is replaced, and it gets the 4409. A token [bound to the name](access-tokens.md#binding) always takes over (that is how a bound token is rotated), and only a token bound to the same name can take over a node that registered with one.
 - Node names and the `server` names under `hosts:` in `src/database.yaml` share one namespace. `main.py` ignores a `hosts:` entry whose name is a registered node (with a warning to remove it). If a static host is listed before an agent registers under its name, the node takes over that host's slot rows, so give agents and static hosts different names.
 
 ## Static hosts

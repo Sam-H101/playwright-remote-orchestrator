@@ -198,18 +198,18 @@ test("passes run-server's 428 on without failing the slot, and turns its 400 int
     (err) => err.status === 502 && /run-server on port \d+ answered HTTP 400/.test(err.body));
 });
 
-test('a second agent with the same name replaces the first, which backs off for 30 s', async () => {
-  const { url, hub } = await h.startHub({ agentToken: TOKEN });
+test('a second agent with the same name is refused while the first is connected, and backs off for 30 s', async () => {
+  const { url, hub } = await h.startHub({ agentToken: TOKEN, takeoverProbeMs: 2000 });
   const first = await spawnAgent(url, { name: 'contract-twin', slots: 1 });
   const second = await spawnAgent(url, { name: 'contract-twin', slots: 1, wait: false });
-  await h.waitFor(() => { const s = first.status(); return s && !s.connected && /4409/.test(s.lastError || ''); }, { timeout: 15000, what: 'first agent replaced' });
-  await h.waitFor(() => { const s = second.status(); return s && s.registered; }, { timeout: 15000, what: 'second agent registered' });
+  await h.waitFor(() => { const s = second.status(); return s && !s.connected && /4409/.test(s.lastError || ''); }, { timeout: 15000, what: 'second agent refused' });
+  const refusedAt = Date.now();
   const ws = await h.connect(`${url}/connect?node=contract-twin`);
   ws.send('who');
   assert.equal((await h.nextMessage(ws)).data.toString(), 'who');
-  const replacedAt = Date.now();
-  await h.waitFor(() => Date.now() - replacedAt > 25000, { timeout: 30000, interval: 1000, what: 'back-off window' });
-  assert.equal(first.status().connected, false);
+  await h.waitFor(() => Date.now() - refusedAt > 25000, { timeout: 30000, interval: 1000, what: 'back-off window' });
+  assert.equal(second.status().registered, false);
+  assert.ok(first.status().connected);
   assert.ok(hub.nodes.has('contract-twin'));
 });
 

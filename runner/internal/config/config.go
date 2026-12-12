@@ -33,11 +33,12 @@ type Timings struct {
 	HubSilenceMs    int `json:"hubSilenceMs"`    // no ping or frame from the hub for this long means the connection is dead
 	ReplacedDelayMs int `json:"replacedDelayMs"` // after a 4409, so two agents with one name don't take turns kicking each other
 	OpenDelayMs     int `json:"openDelayMs"`     // test hook: wait this long before dialling a data channel
+	SweepGraceMs    int `json:"sweepGraceMs"`    // after a session, how long run-server gets to close its browser before the slot is swept
 }
 
 var DefaultTimings = Timings{
 	HeartbeatMs: 10000, HealthMs: 5000, StatusMs: 5000, RestartBaseMs: 5000, RestartMaxMs: 300000, StableMs: 60000,
-	ReconnectBaseMs: 1000, ReconnectMaxMs: 30000, HubSilenceMs: 45000, ReplacedDelayMs: 30000,
+	ReconnectBaseMs: 1000, ReconnectMaxMs: 30000, HubSilenceMs: 45000, ReplacedDelayMs: 30000, SweepGraceMs: 1000,
 }
 
 // Secret is a token. It never formats as its value.

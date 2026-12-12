@@ -139,7 +139,7 @@ func (c *Conn) logClose(code int, reason string, wasRegistered bool, lastErr str
 	}
 	switch code {
 	case protocol.CloseReplaced:
-		l.Errorf(`another agent registered as "%s" and replaced this one; give each node a unique --name / NODE_NAME. Retrying in %ds`, name, secs)
+		l.Errorf(`another agent is connected as "%s" (it replaced this one, or the hub kept it); give each node a unique --name / NODE_NAME. Retrying in %ds`, name, secs)
 	case protocol.CloseUnauthorized:
 		l.Errorf("the hub rejected the agent token (%s); check --token / GATEWAY_AGENT_TOKEN or issue a new agent token. Retrying in %ds", or("unauthorized"), secs)
 	case protocol.CloseForbidden:

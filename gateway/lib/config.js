@@ -35,6 +35,9 @@ function hubConfig(env = process.env) {
     // A client token in /connect's URL (?gateway_token=) ends up in logs, proxies and shell history, so
     // it is refused; this lets checks that still send it that way in while they are moved to the header.
     allowQueryToken: bool(env.GATEWAY_ALLOW_QUERY_TOKEN, 'GATEWAY_ALLOW_QUERY_TOKEN'),
+    // GET /api/nodes (node names, versions, addresses) needs a client or agent token wherever either is required;
+    // this lets anyone read it again.
+    publicNodes: bool(env.GATEWAY_PUBLIC_NODES, 'GATEWAY_PUBLIC_NODES'),
     db,
     mysql: {
       host: env.DB_HOST || 'mysql',
