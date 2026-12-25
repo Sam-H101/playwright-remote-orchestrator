@@ -129,9 +129,12 @@ function tokenMatches(expected, actual) {
   return crypto.timingSafeEqual(a, b);
 }
 
+// Plain string parsing, not a regex: a header of "Bearer" plus many spaces must not cost polynomial time.
 function bearer(header) {
-  const match = /^Bearer\s+(.+)$/i.exec(header || '');
-  return match ? match[1].trim() : null;
+  if (typeof header !== 'string' || header.length < 7) return null;
+  if (header.slice(0, 6).toLowerCase() !== 'bearer' || !/\s/.test(header[6])) return null;
+  const token = header.slice(7).trim();
+  return token && !token.includes('\n') ? token : null;
 }
 
 // What accessTokens.tokenHash holds: lower-case hex sha256 of the exact token string.

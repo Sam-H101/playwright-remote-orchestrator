@@ -350,7 +350,7 @@ try {
             if (Test-Path $agentDir) { Remove-Item $agentDir -Recurse -Force }
             New-Item -ItemType Directory -Path (Join-Path $agentDir 'lib') -Force | Out-Null
             Copy-Item (Join-Path $gatewaySrc 'agent.js') $agentDir
-            foreach ($f in 'config.js', 'log.js', 'pipe.js', 'protocol.js', 'parent-watchdog.js') {
+            foreach ($f in 'config.js', 'log.js', 'pipe.js', 'protocol.js', 'sweep.js', 'parent-watchdog.js') {
                 Copy-Item (Join-Path $gatewaySrc "lib\$f") (Join-Path $agentDir 'lib')
             }
             # lib\protocol.js reads the agent version from ../package.json.

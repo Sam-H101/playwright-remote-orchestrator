@@ -36,7 +36,7 @@ The agent logs the close code and retries (1 s doubling to 30 s):
 - **4401**: the token is missing, bad, revoked or expired. Make a new one on the Access page.
 - **4403**: the token is bound to another node name, or this name is reserved for another token. Use the token made for this node, or another name.
 - **1013**: the hub can't check managed tokens (MySQL down). It retries by itself.
-- **4409**: another agent registered under the same name and took over the node. Give each host its own name.
+- **4409**: another agent is connected under the same name: the hub kept it and refused this one, or it took over from this one after this connection stopped answering. Give each host its own name.
 
 Also check that the host reaches the hub's port (`ws://` or `wss://`), and that the hub's `HEARTBEAT_TIMEOUT_S` isn't shorter than the network allows. On Windows, `pwrunner status` and `pwrunner selfcheck` check the install, the accounts, the ports and the hub.
 

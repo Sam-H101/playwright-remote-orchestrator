@@ -14,6 +14,7 @@ const WebSocket = require('ws');
 const { agentConfig, sharedRunServerUser } = require('./lib/config');
 const { createLogger } = require('./lib/log');
 const { pipe } = require('./lib/pipe');
+const { sweepUser } = require('./lib/sweep');
 const P = require('./lib/protocol');
 
 const DEFAULT_TIMINGS = {
@@ -27,6 +28,7 @@ const DEFAULT_TIMINGS = {
   reconnectMaxMs: 30000,
   replacedDelayMs: 30000, // after a 4409, so two agents with the same name don't take turns kicking each other
   hubSilenceMs: 45000, // no ping or frame from the hub for this long means the connection is dead
+  sweepGraceMs: 1000, // after a session, how long run-server gets to close its browser before the slot is swept
 };
 
 function readPlaywrightVersion(cli) {
@@ -111,6 +113,33 @@ class Slot {
     this.since = null;
     this.backoff = agent.t.restartBaseMs;
     this.restartTimer = null;
+    this.busy = null; // while a session is open or being cleaned up after: a promise of the slot being free
+  }
+
+  // The user this slot's run-server runs as when no other slot shares it (Linux), or null: then nothing is swept.
+  ownUser() {
+    const { config } = this.agent;
+    if (process.platform !== 'linux' || !config.runAs) return null;
+    const user = config.runAs[this.index - 1];
+    if (!user || config.runAs.some((u, i) => i !== this.index - 1 && u.uid === user.uid)) return null;
+    return user;
+  }
+
+  // After a session: kill what the slot's user still runs besides run-server and remove what it left in its home
+  // and the temporary folders, so the next check on this slot starts clean.
+  sweep() {
+    const user = this.ownUser();
+    if (!user) return Promise.resolve();
+    const { log } = this.agent;
+    const run = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, this.agent.t.sweepGraceMs));
+      const keep = this.child ? [this.child.pid] : [];
+      const { killed, removed } = await (this.agent.sweeper || sweepUser)(user, { keep });
+      if (killed || removed) {
+        log.info(`slot ${this.index}: after the session, stopped ${killed} process(es) and removed ${removed} item(s) of ${user.name}`);
+      }
+    })().catch((err) => log.warn(`slot ${this.index}: could not clean up after the session: ${err.message}`));
+    return run;
   }
 
   start() {
@@ -325,7 +354,7 @@ class Agent extends EventEmitter {
       this.reconnectDelay = Math.min(this.reconnectDelay * 2, this.t.reconnectMaxMs);
       if (code === P.CLOSE.REPLACED) {
         delay = Math.max(delay, this.t.replacedDelayMs);
-        log.error(`another agent registered as "${config.name}" and replaced this one; give each node a unique --name / NODE_NAME. Retrying in ${Math.round(delay / 1000)}s`);
+        log.error(`another agent is connected as "${config.name}" (it replaced this one, or the hub kept it); give each node a unique --name / NODE_NAME. Retrying in ${Math.round(delay / 1000)}s`);
       } else if (code === P.CLOSE.UNAUTHORIZED) {
         // Missing, wrong, revoked or expired: only a new token fixes it, but keep trying in case it was a hub-side mistake.
         log.error(`the hub rejected the agent token (${reason.length ? reason : 'unauthorized'}); check --token / GATEWAY_AGENT_TOKEN or issue a new agent token. Retrying in ${Math.round(delay / 1000)}s`);
@@ -376,15 +405,33 @@ class Agent extends EventEmitter {
     }
   }
 
+  // Marks slot busy until the session ends and the slot is swept; hands setRelease the function that does that.
+  holdSlot(slot, setRelease) {
+    let free;
+    const busy = new Promise((resolve) => { free = resolve; });
+    slot.busy = busy;
+    let released = false;
+    setRelease(() => {
+      if (released) return;
+      released = true;
+      slot.sweep().finally(() => {
+        if (slot.busy === busy) slot.busy = null;
+        free();
+      });
+    });
+  }
+
   openSession(msg) {
     const { config, log } = this;
     const id = typeof msg.id === 'string' && /^[0-9a-f-]{36}$/.test(msg.id) ? msg.id : null;
     if (!id) return log.warn('ignoring an open frame without a valid id');
     // status: the HTTP status run-server refused the upgrade with, so the hub can tell the client's fault
     // (428: its Playwright version) from the slot's.
+    let release = () => {};
     const failed = (message, status = undefined) => {
       log.warn(`session ${id}: ${message}`);
       this.send({ type: 'open-failed', id, message, status });
+      release();
     };
     const slot = this.slots[msg.slot - 1];
     if (!slot) return failed(`no slot ${msg.slot}`);
@@ -392,6 +439,14 @@ class Agent extends EventEmitter {
     const asked = typeof msg.path === 'string' && msg.path.startsWith('/') ? msg.path : '/';
     const reqPath = asked === '/' && slot.endpoint ? slot.endpoint : asked;
     const query = typeof msg.query === 'string' && msg.query ? `?${msg.query}` : '';
+    // The slot's last session may not have closed, or not been cleaned up after, yet: the hub frees a slot as soon as
+    // its client goes, which can be before this side has seen the session end.
+    if (slot.busy) {
+      slot.busy.then(() => this.openSession(msg));
+      return;
+    }
+    if (slot.ownUser()) this.holdSlot(slot, (fn) => { release = fn; });
+
     const headers = {};
     for (const [key, value] of Object.entries(P.forwardHeaders(msg.headers && typeof msg.headers === 'object' ? msg.headers : {}))) {
       if (typeof value === 'string' || (Array.isArray(value) && value.every((v) => typeof v === 'string'))) headers[key] = value;
@@ -435,6 +490,7 @@ class Agent extends EventEmitter {
       pipe(upstream, data, () => {
         this.sessions.delete(session);
         log.info(`session ${id} on slot ${slot.index} closed`);
+        release();
       });
       log.info(`session ${id} on slot ${slot.index} opened`);
     });

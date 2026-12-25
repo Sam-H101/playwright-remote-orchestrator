@@ -27,8 +27,11 @@ type Options struct {
 	Token  config.Secret
 	// Slot is the run-server of slot 1..N: its port and its current secret endpoint path ("" while it is
 	// not running).
-	Slot    func(index int) (port int, endpoint string, ok bool)
-	Report  func(protocol.OpenFailed)
+	Slot   func(index int) (port int, endpoint string, ok bool)
+	Report func(protocol.OpenFailed)
+	// Hold, when set, waits until slot index is free (its last session ended and was cleaned up after) and
+	// returns the function that frees it again, called when this session ends or fails to open.
+	Hold    func(index int) (release func())
 	Timings config.Timings
 	Logger  *logging.Logger
 }
@@ -85,6 +88,12 @@ func (m *Manager) HandleOpen(ctx context.Context, f protocol.Open) {
 	if !ok {
 		failed("no slot "+rawText(f.Slot), nil)
 		return
+	}
+	if m.o.Hold != nil {
+		release := m.o.Hold(index)
+		defer release()
+		// The slot's run-server may have restarted while this open waited.
+		port, endpoint, _ = m.o.Slot(index)
 	}
 	path := "/"
 	var p string

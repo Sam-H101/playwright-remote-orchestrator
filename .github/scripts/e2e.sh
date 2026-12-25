@@ -32,7 +32,7 @@ docker run -d --name e2e-runner --network "$net" --init --shm-size 1g -e HUB_URL
 
 # Until the runner's three run-servers are up and healthy.
 nodes() {
-  docker exec e2e-hub node -e "fetch('http://127.0.0.1:4500/api/nodes').then(r => r.text()).then(console.log, () => console.log('{}'))"
+  docker exec e2e-hub node -e "fetch('http://127.0.0.1:4500/api/nodes', { headers: { 'x-gateway-token': process.env.GATEWAY_CLIENT_TOKEN } }).then(r => r.text()).then(console.log, () => console.log('{}'))"
 }
 for _ in $(seq 1 90); do
   if nodes | grep -q '"healthySlots":3'; then break; fi
